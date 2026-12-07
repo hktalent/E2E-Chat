@@ -134,10 +134,14 @@ async function start(opts) {
 						catch (e) { onLog('[im] 未启用: ' + (e && e.message)); }
 						try { require(path.join(appDir, 'video'))(expressApp); }
 						catch (e) { onLog('[video] 未启用: ' + (e && e.message)); }
+						try { require(path.join(appDir, 'channels'))(expressApp); }
+						catch (e) { onLog('[channels] 未启用: ' + (e && e.message)); }
 						try { require(path.join(appDir, 'tfwasm'))(expressApp); }
 						catch (e) { onLog('[tfwasm] 未启用: ' + (e && e.message)); }
 					},
 					cbk4ServerAppIo: function (server, expressApp, io) {
+						try { require(path.join(appDir, 'channels')).bindIo(io); }
+						catch (e) { onLog('[channels] bindIo 失败: ' + (e && e.message)); }
 						p2pchat.fnInit(io.of('/pChat'));
 						server.once('listening', done);
 						server.once('error', function (e) { if (!settled) { settled = true; reject(e); } });

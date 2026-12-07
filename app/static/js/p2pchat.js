@@ -591,11 +591,29 @@ function CreateMsgDiv (n, s,t,sFnm,nSize) {
 		})
 	}
 	else if(2 == t){// 文件 下载
-		var a = dc("a");
-		a.href = URL.createObjectURL(getBlob(s));
-		a.download = sFnm;
-		a.innerText = "点击下载文件: " + sFnm +"("+ formatBytes(nSize)+")";
-		o1.find(szTag).append(a);
+		var szUrl2 = URL.createObjectURL(getBlob(s));
+		if(/\.(webm|ogg|mp3|m4a|aac|wav)$/i.test(String(sFnm||""))){
+			// 语音消息：直接内嵌播放，无需下载
+			var au = dc("audio");
+			au.controls = true;
+			au.preload = "metadata";
+			au.src = szUrl2;
+			au.style.maxWidth = "260px";
+			au.style.verticalAlign = "middle";
+			o1.find(szTag).append(au);
+			var a3 = dc("a");
+			a3.href = szUrl2;
+			a3.download = sFnm;
+			a3.innerText = "下载";
+			a3.style.cssText = "margin-left:8px;font-size:12px";
+			o1.find(szTag).append(a3);
+		}else{
+			var a = dc("a");
+			a.href = szUrl2;
+			a.download = sFnm;
+			a.innerText = "点击下载文件: " + sFnm +"("+ formatBytes(nSize)+")";
+			o1.find(szTag).append(a);
+		}
 	}else if(3 == t){ // html
 		o1.find(szTag).html(s);
 	}
@@ -1781,6 +1799,8 @@ function appSet() {
 	var szCurMd = "user";
 	if($("#evdUser").prop(ckd))szCurMd = "environment";
 	g_Constraints["video"]["facingMode"] = szCurMd;
+	// 实时语音聊天（双击输入框进入）：只采集麦克风，不占用摄像头
+	if(window.g_bVoiceOnly)g_Constraints["video"] = false;
 	return g_Constraints
 }
 
@@ -3037,6 +3057,7 @@ $(document).ready(async function(){
 		playSd(1);
 		var pdv = oCnId;if("" == pdv.val())pdv.val('51pwn'),pdv.change();
 		b_clickJoin = doKstart = g_bTxtChat = true;
+		window.g_bVoiceOnly = false; // 手动切回文字聊天时解除「仅音频」模式
 		oTxtChat.css("display", "inline-block");
 		oStChat.hide();
 		oStartChat.show();
@@ -3373,3 +3394,197 @@ try{
 		myNick: function(){try{return oNick.val()}catch(e){return ''}}
 	};
 }catch(e){}
+
+/* ================= 语音功能（长按发语音 / 双击切实时语音） =================
+ * 1) 在输入框按住（>450ms）开始录音，松开即发送；上滑超过 80px 取消。
+ * 2) 双击输入框在「文字聊天」与「实时语音聊天」之间切换：
+ *    语音模式复用现有 WebRTC 视频通话链路，只是把 video 约束关掉（只发音频），
+ *    这样对端无需任何改动即可听到声音。
+ * 两端都只在原有逻辑上追加，未改动任何既有分支。
+ */
+(function () {
+	var LP_MS = 450;          // 长按判定
+	var MAX_MS = 60000;       // 最长录音
+	var CANCEL_PX = 80;       // 上滑取消距离
+
+	var oMsg, rec = null, chunks = [], bRecording = false, bCancel = false, bWantStop = false;
+	var nStartY = 0, tStart = 0, tmLp = null, tmTick = null, oBar = null, oStream = null;
+
+	function isAudioName(n) { return /\.(webm|ogg|mp3|m4a|aac|wav)$/i.test(String(n || '')); }
+
+	function pickMime() {
+		var a = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+		if (typeof MediaRecorder === 'undefined') return '';
+		for (var i = 0; i < a.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(a[i])) return a[i];
+		return '';
+	}
+
+	function showBar(txt) {
+		if (!oBar) {
+			oBar = document.createElement('div');
+			oBar.id = 'voiceBar';
+			oBar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:99999;' +
+				'padding:10px 16px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:14px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;' +
+				'box-shadow:0 8px 24px rgba(0,0,0,.28);display:none;align-items:center;gap:8px;max-width:80vw;';
+			document.body.appendChild(oBar);
+		}
+		oBar.textContent = txt;
+		oBar.style.display = 'flex';
+	}
+	function hideBar() { if (oBar) oBar.style.display = 'none'; }
+
+	function stopTracks() {
+		try { if (oStream) oStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+		oStream = null;
+	}
+
+	function startRec() {
+		if (bRecording || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+			if (typeof log === 'function') log('当前浏览器不支持录音');
+			return;
+		}
+		bRecording = true; bCancel = false; bWantStop = false; chunks = []; tStart = Date.now();
+		showBar('● 录音中 0s · 松开发送，上滑取消');
+		tmTick = setInterval(function () {
+			var n = Math.round((Date.now() - tStart) / 1000);
+			showBar((bCancel ? '✕ 松手取消 ' : '● 录音中 ') + n + 's · 松开发送，上滑取消');
+			if (Date.now() - tStart > MAX_MS) stopRec(false);
+		}, 250);
+
+		navigator.mediaDevices.getUserMedia({
+			audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+		}).then(function (st) {
+			if (!bRecording && !bWantStop) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+			oStream = st;
+			var mime = pickMime();
+			try { rec = mime ? new MediaRecorder(st, { mimeType: mime }) : new MediaRecorder(st); }
+			catch (e) { rec = new MediaRecorder(st); }
+			rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+			rec.onstop = function () { stopTracks(); finish(rec && rec.mimeType); };
+			try { rec.start(200); } catch (e) { bRecording = false; if (tmTick) { clearInterval(tmTick); tmTick = null; } hideBar(); stopTracks(); return; }
+			// 用户在录音器就绪前就松手了：再采一小段就收尾，避免整段语音被吞掉
+			if (bWantStop) { bWantStop = false; setTimeout(function () { try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {} }, 300); }
+		}).catch(function (e) {
+			bRecording = false;
+			if (tmTick) clearInterval(tmTick);
+			hideBar();
+			var msg = (e && e.name) ? e.name : 'microphone unavailable';
+			if (typeof log === 'function') log('录音失败: ' + msg);
+			try { if (typeof setTips == 'function') setTips('无法录音：' + msg, ''); } catch (e2) {}
+		});
+	}
+
+	function stopRec(cancel) {
+		if (!bRecording) return;
+		bCancel = !!cancel;
+		bRecording = false;
+		if (tmTick) { clearInterval(tmTick); tmTick = null; }
+		try { if (rec && rec.state !== 'inactive') rec.stop(); else { bWantStop = true; hideBar(); } } catch (e) { bWantStop = true; hideBar(); }
+	}
+
+	function finish(mime) {
+		hideBar();
+		if (bCancel || !chunks.length) { chunks = []; rec = null; return; }
+		var szType = String(mime || 'audio/webm').split(';')[0];
+		var ext = /mp4/.test(szType) ? 'm4a' : (/ogg/.test(szType) ? 'ogg' : 'webm');
+		var blob = new Blob(chunks, { type: szType });
+		chunks = []; rec = null;
+		var nSize = blob.size;
+		if (nSize < 800) { if (typeof log === 'function') log('录音太短'); return; }
+		var fr = new FileReader();
+		fr.onload = function () {
+			// 与图片/文件一致：内部按 dataURL 解析（getBlob 依赖 ";base64," 前缀），不能只传裸 base64
+			var sDurl = String(this.result || '');
+			var szName = 'voice-' + new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14) + '.' + ext;
+			try {
+				CreateMsgDiv(szSelfK, sDurl, 2, szName, sDurl.length);
+				SendMsg(sDurl, 2, 0, sDurl.length, szName);
+			} catch (e) { if (typeof log === 'function') log('发送语音失败: ' + e.message); }
+		};
+		fr.readAsDataURL(blob);
+	}
+
+	function bind() {
+		oMsg = document.getElementById('sdMsg');
+		if (!oMsg) return;
+
+		// 长按录音（鼠标 + 触摸统一用 Pointer 事件，不支持时退回 mouse/touch）
+		var onDown = function (e) {
+			if (e.button && e.button !== 0) return;
+			// 输入框里有文字时不抢长按，避免影响正常选择/编辑
+			if (String(oMsg.value || '').length > 0) return;
+			var pt = e.touches ? e.touches[0] : e;
+			nStartY = pt.clientY;
+			tmLp = setTimeout(function () { tmLp = null; startRec(); }, LP_MS);
+		};
+		var onMove = function (e) {
+			if (!bRecording) return;
+			var pt = e.touches ? e.touches[0] : e;
+			var dy = nStartY - pt.clientY;
+			var b = dy > CANCEL_PX;
+			if (b !== bCancel) { bCancel = b; showBar((b ? '✕ 松手取消 ' : '● 录音中 ') + Math.round((Date.now() - tStart) / 1000) + 's · 松开发送，上滑取消'); }
+			if (e.cancelable) e.preventDefault();
+		};
+		var onUp = function () {
+			if (tmLp) { clearTimeout(tmLp); tmLp = null; }
+			if (bRecording) stopRec(bCancel);
+		};
+		var onCancel = function () {
+			if (tmLp) { clearTimeout(tmLp); tmLp = null; }
+			if (bRecording) stopRec(true);
+		};
+
+		if (window.PointerEvent) {
+			oMsg.addEventListener('pointerdown', onDown);
+			document.addEventListener('pointermove', onMove, { passive: false });
+			document.addEventListener('pointerup', onUp);
+			document.addEventListener('pointercancel', onCancel);
+		} else {
+			oMsg.addEventListener('mousedown', onDown);
+			document.addEventListener('mousemove', onMove);
+			document.addEventListener('mouseup', onUp);
+			oMsg.addEventListener('touchstart', onDown, { passive: true });
+			document.addEventListener('touchmove', onMove, { passive: false });
+			document.addEventListener('touchend', onUp);
+			document.addEventListener('touchcancel', onCancel);
+		}
+
+		// 双击：文字聊天 <-> 实时语音聊天
+		oMsg.addEventListener('dblclick', function (e) {
+			e.preventDefault();
+			toggleVoiceCall();
+		});
+		// 安卓/iOS 部分浏览器 dblclick 不稳定，补一个 300ms 内的双击判定
+		var nLastTap = 0;
+		oMsg.addEventListener('touchend', function () {
+			var n = Date.now();
+			if (n - nLastTap < 320) { toggleVoiceCall(); nLastTap = 0; return; }
+			nLastTap = n;
+		});
+	}
+
+	function toggleVoiceCall() {
+		// 注意：oStartChat/oStChat 是初始化函数内部的局部变量，这里直接按 DOM 取，避免作用域不可见导致空转
+		var oS = (window.jQuery || $)("#startChat"), oT = (window.jQuery || $)("#stChat");
+		if (!oS.length) return;
+		if (window.g_bVoiceOnly) {
+			// 已经在语音通话中 → 回到文字聊天
+			window.g_bVoiceOnly = false;
+			if (oT.length) oT.click();
+			try { if (typeof setTips == 'function') setTips('已切回文字聊天', ''); } catch (e) {}
+			return;
+		}
+		window.g_bVoiceOnly = true;
+		try {
+			// 通话中（vchat）时 startChat 是隐藏的，直接点无效，先退出再以纯音频重进
+			if (document.body.classList.contains('vchat') && oT.length) oT.click();
+			// oStChat 处理函数会把 g_bVoiceOnly 清掉，所以进通话前再置一次
+			setTimeout(function () { window.g_bVoiceOnly = true; try { oS.click(); } catch (e) { if (typeof log === 'function') log(e); } }, 80);
+		} catch (e) { if (typeof log === 'function') log(e); }
+		try { if (typeof setTips == 'function') setTips('实时语音聊天：仅发送麦克风声音；再次双击输入框可切回文字', ''); } catch (e) {}
+	}
+
+	window.isAudioFileName = isAudioName;
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+	else bind();
+})();

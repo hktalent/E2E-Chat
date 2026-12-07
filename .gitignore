@@ -60,3 +60,6 @@ app/im/.cache/
 
 # 视频流 HLS 分片（运行时生成，含摄像头画面，绝不入库）
 app/vt/
+
+# 公共频道配置（运行时生成，随部署环境各自维护）
+app/config/public-channels.json

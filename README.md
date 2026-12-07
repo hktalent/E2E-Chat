@@ -471,6 +471,39 @@ GET  /api/video/probe?url=…      ffprobe 探测结果
 
 容器镜像已内置 ffmpeg（见 `app/Dockerfile`），`docker compose up -d --build` 即可；镜像里没有 ffmpeg 时视频功能会明确报错，其余功能不受影响。
 
+## 公共聊天频道（可配置 + 可被搜索引擎收录）
+
+频道是「约定好的房间名」，后端只做目录维护，聊天本身仍是端到端加密的 P2P，不落库。实现在 `app/channels.js`（零新增依赖），配置存放在 `app/config/public-channels.json`（首次访问自动生成，可用管理接口增删）。
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/channels` | 频道列表 + 实时在线人数（`io.of('/pChat').adapter.rooms.get(频道名).size`） |
+| `GET /api/channels/:slug` | 单个频道 |
+| `POST /api/channels` | 新增频道，请求头 `x-admin-token`（或 `?token=`）需等于 `CHANNELS_ADMIN_TOKEN`；未配置该变量时一律 403 |
+| `DELETE /api/channels/:slug` | 删除频道，鉴权同上 |
+| `GET /ch` | 频道列表页（服务端渲染，含 title/description/canonical/OG） |
+| `GET /ch/:slug` | 单频道页，带 hreflang 与「加入聊天」按钮（跳 `?cnId=<频道名>&startChat=1`） |
+| `GET /ch/admin` | 后台页：粘贴 token 后可增删频道 |
+| `GET /sitemap.xml` / `GET /robots.txt` | SEO 入口，站点基址取自 `x-forwarded-proto` + `x-forwarded-host` |
+
+默认频道为合规话题（技术交流 / 开源项目 / 同城交友 / 游戏开黑 / 读书电影 / 音乐分享 / 英语角 / 求职招聘），后台可自行继续添加。想接入搜索引擎时，把 `/ch` 与 `/ch/<slug>` 提交到 Search Console 即可。
+
+## 语音消息与实时语音
+
+都只在 `app/static/js/p2pchat.js` 末尾追加实现，复用既有消息/通话链路，对端无需升级：
+
+- **按住输入框录语音**：长按 ≥450ms 开始录音（`getUserMedia` + `MediaRecorder`），悬浮条显示计时，松开发送、上滑 80px 取消、60s 自动结束。发送沿用文件通道（`t=2`，dataURL 负载），接收端对 `webm/ogg/mp3/m4a/aac/wav` 渲染内嵌 `<audio controls>` + 下载链接。
+- **双击输入框切实时语音**：置 `window.g_bVoiceOnly` 后走原有视频通话链路，`appSet()` 里把 `video` 约束置 `false`，只发麦克风；再次双击回到文字聊天。
+
+## 多语言
+
+语言包在 `app/static/lang/<code>.js`（136 种），`/js/lang.js?lang=xx` 按「参数 → cookie → accept-language」选择。机器翻译曾把 `<title>` 与 meta description 拼成一条并产生乱码，现已拆成 `{tag:"title"}` 与 `{id:"dscc",attr:"content"}` 两条，62 种语言补了本地化文案、其余回退英语。体检脚本：
+
+```
+node app/tools/check-lang.js        # 未知 id / 空译文 / 与中文相同
+node app/tools/fix-lang-title.js    # 重新生成标题与描述（幂等）
+```
+
 # 下一个版本
 0、增加对 RTSP 视频流的支持（源地址由用户输入或 RTSP_DEFAULT_URL 配置，仓库不含任何摄像头凭据）
 web -> send rtsp -> server start ffmpeg -> socket -> web 创建UI

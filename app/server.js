@@ -57,12 +57,17 @@ var oMyapp = new myapp({
         catch(e){ console.log('[im] mount failed: ' + (e && e.stack || e)); }
         try{ require(serverRootPath + '/video')(app); }
         catch(e){ console.log('[video] mount failed: ' + (e && e.stack || e)); }
+        // 公共频道 + SEO 页面（/ch、/ch/:slug、/sitemap.xml、/robots.txt、/api/channels）
+        try{ require(serverRootPath + '/channels')(app); }
+        catch(e){ console.log('[channels] mount failed: ' + (e && e.stack || e)); }
         // tfjs wasm 后端兜底：/js/tfjs-backend-wasm*.wasm -> static/model/（404 会退化成 CPU 后端把页面卡死）
         try{ require(serverRootPath + '/tfwasm')(app); }
         catch(e){ console.log('[tfwasm] mount failed: ' + (e && e.stack || e)); }
     },
     cbk4ServerAppIo:function(server,app,io)
     {
+        try{ require(serverRootPath + '/channels').bindIo(io); }
+        catch(e){ console.log('[channels] bindIo failed: ' + (e && e.message)); }
         require(serverRootPath + '/p2pchat').fnInit(io.of("/pChat"));
     },
     onLog:function(s)
