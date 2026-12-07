@@ -430,8 +430,49 @@ curl -sk -o /dev/null -w "%{http_code}\n" --max-time 15 https://chat.51pwn.com/ 
 | 公网带参数 | https://chat.51pwn.com/?eAi=true&cnId=51pwn&startChat=1 |
 | 本地直连（证书校验需 -k） | https://127.0.0.1:2083/ |
 
+## 视频链路（RTSP → 浏览器播放）
+
+参考 [go2rtc](https://github.com/AlexxIT/go2rtc) 的思路重写了服务端视频部分，代码在 `app/video/`（`config / probe / hub / index`），零新增依赖，前端播放方式完全不变（仍是 `/vt/<id>/<id>.m3u8` + `RunRtsp` / `RunRtspR` 事件）。
+
+| 能力 | 说明 |
+|------|------|
+| 一路源一个进程 | 同一路 RTSP 被多人观看时只跑一个 ffmpeg，订阅者引用计数，某人离开不会杀掉别人的流 |
+| H.264 零转码 | ffprobe 探测到 H.264 + yuv420p 且音频为 AAC/无音轨时直接 `-c:v copy` 转封装，CPU 占用≈0；否则才转码到 720p 以内 |
+| 按需启动 + 空闲回收 | 第一个观众打开才起流，最后一个观众离开 `VIDEO_IDLE_MS` 后自动停进程并清目录 |
+| 断流自动重连 | 指数退避重连（1s→30s），连续失败到上限后暂停重连并进入 error 态，不影响其它功能 |
+| 低延迟 HLS | 1 秒分片 × 6（约 3–5 秒延迟），`independent_segments` + `no-store`，支持秒开 |
+| 单帧快照 | `GET /api/video/frame.jpeg?id=…` 直接从最新分片取帧，不再二次连摄像头 |
+
+HTTP 接口：
+
+```
+GET  /vt/<id>/<id>.m3u8          播放列表（<id> = sha256(源地址)）
+GET  /vt/<id>/seg_000001.ts      分片
+GET  /api/video/streams          当前所有流与订阅者
+POST /api/video/open   {url,subscriber}
+POST /api/video/close  {id,subscriber}
+GET  /api/video/frame.jpeg?id=…  单帧 JPEG
+GET  /api/video/probe?url=…      ffprobe 探测结果
+```
+
+环境变量（全部可选）：
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `VIDEO_DIR` | `app/vt` | 分片输出目录（已在 .gitignore） |
+| `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | 可执行文件路径 |
+| `VIDEO_HLS_TIME` / `VIDEO_HLS_LIST_SIZE` | `1` / `6` | 分片时长与保留个数 |
+| `VIDEO_IDLE_MS` | `60000` | 无观众后多久回收 |
+| `VIDEO_MAX_STREAMS` / `VIDEO_MAX_RETRIES` | `24` / `8` | 并发流上限 / 连续失败重连上限 |
+| `VIDEO_PASSTHROUGH` / `VIDEO_MAX_HEIGHT` / `VIDEO_CRF` | `true` / `720` / `28` | 直通开关 / 转码最大高度 / 画质 |
+| `VIDEO_RTSP_TRANSPORT` / `VIDEO_CONNECT_TIMEOUT_US` | `tcp` / `8000000` | RTSP 传输方式与连接超时 |
+| `RTSP_DEFAULT_URL` | 空 | 默认演示源，仓库不含任何摄像头地址或账号密码 |
+| `VIDEO_WEBRTC_ENDPOINT` | 空 | 外部 rtsp2rtc 地址，不配即只走 HLS |
+
+容器镜像已内置 ffmpeg（见 `app/Dockerfile`），`docker compose up -d --build` 即可；镜像里没有 ffmpeg 时视频功能会明确报错，其余功能不受影响。
+
 # 下一个版本
-0、增加对 RTSP 视频流的支持（ rtsp://admin:MJAmg%40028@192.168.0.124/live/main ）
+0、增加对 RTSP 视频流的支持（源地址由用户输入或 RTSP_DEFAULT_URL 配置，仓库不含任何摄像头凭据）
 web -> send rtsp -> server start ffmpeg -> socket -> web 创建UI
 
 1、根据 p2p类型设置视频清晰度【已经优化，但是目前测试相应的代码没有运行】

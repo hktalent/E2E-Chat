@@ -11,84 +11,86 @@ function computeHash(input) {
     return hash.digest('hex');
 }
 
+const videoHub = require('./video/hub');
+const videoCfg = require('./video/config');
+
+/* 每个 socket 自己的订阅集合：谁离开只释放自己的，绝不会互相误杀 */
+function VtSubs(socket){
+    if(!socket.__vtSubs)socket.__vtSubs = new Set();
+    return socket.__vtSubs;
+}
+
 function StopRtsp(s2,oRtsp){
+    // 兼容旧调用：按源释放该 socket 的订阅（不再直接 kill 进程，交由 hub 引用计数处理）
     try{
-        var s4 = "static/vt/" + s2;
-        if(fs.existsSync(s4))fs.rm(s4, ()=>{});
+        if(s2 && oRtsp && oRtsp[s2])delete oRtsp[s2];
     }catch(e){}
-    if(!oRtsp[s2]){return}
-    try{oRtsp[s2].kill()}catch(e){}
-    delete oRtsp[s2];
 }
 
 function RunRtsp(s1,s2,socket,oRtsp){
-    // console.log(["RunRtsp",s1,s2]);
-    if(oRtsp[s2]){
-        socket.emit('RunRtspR',s2);
-        console.log("RunRtspR "+ s2)
-        return;
+    if(!s1 || !s2)return;
+    const subs = VtSubs(socket), sub = socket.id || 'anon';
+    // 已经在订阅且仍在跑：直接通知前端可用（等价原来立即 emit RunRtspR）
+    if(subs.has(s2)){
+        const st0 = videoHub.get(s2);
+        if(st0 && st0.state === 'running'){ socket.emit('RunRtspR',s2); return; }
     }
-    // 启动 runRtsp.sh 脚本
-    // console.log([s1,s2])
-    const runRtsp1 = spawn('/bin/sh', ['./runRtsp.sh', s1,s2]);
-    oRtsp[s2]=runRtsp1
-    let bFst = true;
-    // 打印脚本的 stdout
-    runRtsp1.stdout.on('data', (data) => {
-        if(bFst && fs.existsSync("static/vt/" + s2 + "/"+s2+".m3u8")){
-            setTimeout(function(){
-                socket.emit('RunRtspR',s2);
-                console.log("send RunRtspR "+s2)
-            },4000);
-            bFst = false;
-        }
-        // console.log(`stdout: ${data}`);
+    videoHub.open(s1,sub).then(function(st){
+        subs.add(st.id);
+        oRtsp[st.id] = st;
+        const notify = function(){
+            try{ socket.emit('RunRtspR',st.id); }catch(e){}
+            console.log('[video] RunRtspR ' + st.id.slice(0,8) + ' viewers=' + st.viewers);
+        };
+        if(st.state === 'running')return notify();
+        Promise.resolve(st.ready || false).then(function(ok){
+            if(ok)notify();
+            else{
+                console.warn('[video] 起流失败 ' + st.id.slice(0,8) + ': ' + (st.lastError || ''));
+                try{ socket.emit('msg4One',{msg:'视频源无法播放：' + (st.lastError || '拉流失败/地址不可达'),t:3,nick:'系统公告'}); }catch(e){}
+            }
+        });
+    }).catch(function(e){
+        console.warn('[video] open 失败: ' + e.message);
+        try{ socket.emit('msg4One',{msg:'视频源打开失败：' + e.message,t:3,nick:'系统公告'}); }catch(e2){}
     });
-    
-    // 打印脚本的 stderr
-    runRtsp1.stderr.on('data', (data) => {
-        if(bFst && fs.existsSync("static/vt/" + s2 + "/"+s2+".m3u8")){
-            setTimeout(function(){
-                socket.emit('RunRtspR',s2);
-                console.log("send RunRtspR "+s2)
-            },4000);
-            bFst = false;
-        }
-        // console.log(`stderr: ${data}`);
-    });
+}
 
-    // 当脚本结束时，打印退出码
-    runRtsp1.on('close', (code) => {
-        StopRtsp(s2,oRtsp);
-        console.log(`child process exited with code ${code}`);
-    });
-}
 function RunRtsps(s,socket,oRtsp){
+    const subs = VtSubs(socket);
     if(!s){
-        for(var k in oRtsp){
-            console.log("stop "+ k)
-            StopRtsp(k,oRtsp);
+        for(const id of Array.from(subs)){
+            try{ videoHub.release(id,socket.id); }catch(e){}
+            subs.delete(id); delete oRtsp[id];
         }
         return;
     }
-    let a=String(s).replace(/^\s*|\s*$/gmi,"").split("\n"),ak={};
-    for(var i = 0; i < a.length; i++){
-        let a1 = a[i].replace(/^\s*|\s*$/gmi,""),k3 = computeHash(a1);
-        ak[k3]=1;
-        RunRtsp(a1,k3,socket,oRtsp);
+    const urls = String(s).replace(/^\s*|\s*$/gmi,"").split("\n").map(function(x){return x.trim()}).filter(Boolean);
+    const want = new Set();
+    for(let i=0;i<urls.length;i++){
+        const k3 = computeHash(urls[i]);
+        want.add(k3);
+        RunRtsp(urls[i],k3,socket,oRtsp);
     }
-    // 多人的情况下，不能这样删除
-    for(var k in oRtsp){
-        if(!ak[k]){
-            console.log("stop "+ k)
-            StopRtsp(k,oRtsp);
+    // 只释放自己不再需要的源（原实现会误杀其他观看者）
+    for(const id of Array.from(subs)){
+        if(!want.has(id)){
+            try{ videoHub.release(id,socket.id); }catch(e){}
+            subs.delete(id); delete oRtsp[id];
         }
     }
 }
+
 function addRtsp(s, sdp,ice, ckb) {
     // console.log("addRtsp sdp",sdp);
     console.log("addRtsp ice",ice);
-    s = s || "rtsp://admin:MJAmg%40028@192.168.0.124/live/main";
+    // 不再硬编码任何摄像头账号密码；如需默认源用 RTSP_DEFAULT_URL 配置
+    s = s || videoCfg.defaultUrl;
+    if(!videoCfg.webrtcEndpoint){
+        console.warn('[video] 未配置 VIDEO_WEBRTC_ENDPOINT，跳过 WebRTC 转发（HLS 播放不受影响）');
+        try{ ckb({sdp:{type:"answer",sdp:""},ice:[],error:"WebRTC 转发未启用"}); }catch(e){}
+        return;
+    }
     // Prepare the data
     const postData = querystring.stringify({
         url: s,
@@ -97,10 +99,10 @@ function addRtsp(s, sdp,ice, ckb) {
 
     // Prepare the request options
     const options = {
-        hostname: '127.0.0.1',
-        port: 8081,
+        hostname: new URL(videoCfg.webrtcEndpoint).hostname,
+        port: new URL(videoCfg.webrtcEndpoint).port || 80,
         rejectUnauthorized: false,
-        path: '/rtsp2rtc',
+        path: new URL(videoCfg.webrtcEndpoint).pathname || '/rtsp2rtc',
         method: 'POST',
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
@@ -457,7 +459,9 @@ function fnInit(io){
         }
         // console.log("["+ socket.id + "] disconnected");
         delete sockets[socket.id];
-        StopRtsp("",oRtsp);
+        // 只回收该 socket 自己订阅的视频源（原实现会误伤其他观看者）
+        try{ videoHub.releaseAll(socket.id); }catch(e){}
+        try{ socket.__vtSubs && socket.__vtSubs.clear(); }catch(e){}
     });
     // 添加 p2p 信息
     socket.on('p2f', (s) => {

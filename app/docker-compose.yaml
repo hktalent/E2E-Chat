@@ -2,7 +2,11 @@ version: '3'
 services:
   my-app:
     # docker-compose up -d --build
-    image: node:20-alpine
+    # 镜像内置 ffmpeg/ffprobe（HLS 转封装/转码必需）；改 Dockerfile 后：docker-compose up -d --build
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: e2e-chat:latest
     container_name: e2e_chat
     restart: unless-stopped
     working_dir: /app

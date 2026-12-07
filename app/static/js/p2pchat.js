@@ -2225,7 +2225,7 @@ if (!HTMLVideoElement.prototype.captureStream) {
 	  return stream;
 	};
   }
-// ffmpeg -i rtsp://admin:MJAmg%40028@192.168.0.124/live/main -c:v copy -c:a copy -f hls -hls_time 2  output.m3u8
+// ffmpeg -i <rtsp-url> -c:v copy -c:a copy -f hls -hls_time 2 output.m3u8
 // 本地视频初始化，还要加流到 p2p 中
 // https://github.com/phoboslab/jsmpeg
 function CreateUrlVd(s,n,szHs){

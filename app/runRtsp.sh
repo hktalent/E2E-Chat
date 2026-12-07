@@ -1,11 +1,21 @@
+#!/bin/sh
+# 兼容脚本（已不再被主程序调用）
+# 视频链路已改为内置 Stream Hub：app/video/hub.js（同一源多观众共用一个 ffmpeg、H.264 零转码直通、按需启动+空闲回收）。
+# 本脚本仅为外部旧调用保留：./runRtsp.sh <rtsp-url> <key>
+# 注意：不再包含任何硬编码的摄像头地址或账号密码，凭据请由调用方通过参数/环境变量传入。
+set -e
+URL="$1"
+KEY="$2"
+[ -n "$URL" ] && [ -n "$KEY" ] || { echo "用法: $0 <rtsp-url> <key>" >&2; exit 1; }
 
-# rtsp://admin:MJAmg%40028@192.168.0.124/live/main
-rm -rf static/vt/$2
-mkdir -p static/vt/$2
-cd static/vt/$2
-# -crf 参数来降低编码质量，这将减少CPU的使用。-crf参数的值范围是0-51，其中0表示无损质量，23是默认值，51是最差质量。值越大，质量越差，但编码速度越快
-#  -crf 30 
-# -vf "scale=-2:480"
-# ffmpeg -i "$1" -c:v libx264 -vf "scale=-2:480" -crf 30 -flags low_delay -preset ultrafast -hls_time 2 -hls_list_size 10 -hls_wrap 10 -start_number 1 $2.m3u8
+DIR="static/vt/$KEY"
+rm -rf "$DIR"
+mkdir -p "$DIR"
 FFMPEG_BIN="${FFMPEG_BIN:-ffmpeg}"
-"$FFMPEG_BIN" -i $1 -c:v libx264 -vf "scale=-2:480" -crf 30 -flags low_delay -preset ultrafast -f hls -hls_time 2 -hls_list_size 10 -hls_wrap 10 -start_number 1 "$2.m3u8"
+cd "$DIR"
+exec "$FFMPEG_BIN" \
+  -rtsp_transport tcp -timeout 8000000 \
+  -i "$URL" \
+  -c:v libx264 -vf "scale=-2:480" -crf 30 -preset ultrafast -tune zerolatency -g 30 -keyint_min 30 -sc_threshold 0 \
+  -f hls -hls_time 1 -hls_list_size 6 -hls_flags delete_segments+independent_segments+omit_endlist \
+  -hls_segment_filename "seg_%06d.ts" "$KEY.m3u8"

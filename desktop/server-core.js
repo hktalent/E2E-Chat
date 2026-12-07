@@ -132,6 +132,8 @@ async function start(opts) {
 						// 多协议频道（IRC/Matrix/XMPP）桥接；失败不影响桌面端主功能
 						try { require(path.join(appDir, 'im'))(expressApp); }
 						catch (e) { onLog('[im] 未启用: ' + (e && e.message)); }
+						try { require(path.join(appDir, 'video'))(expressApp); }
+						catch (e) { onLog('[video] 未启用: ' + (e && e.message)); }
 					},
 					cbk4ServerAppIo: function (server, expressApp, io) {
 						p2pchat.fnInit(io.of('/pChat'));

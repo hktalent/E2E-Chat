@@ -55,6 +55,8 @@ var oMyapp = new myapp({
     {
         try{ require(serverRootPath + '/im')(app); }
         catch(e){ console.log('[im] mount failed: ' + (e && e.stack || e)); }
+        try{ require(serverRootPath + '/video')(app); }
+        catch(e){ console.log('[video] mount failed: ' + (e && e.stack || e)); }
     },
     cbk4ServerAppIo:function(server,app,io)
     {

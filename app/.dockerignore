@@ -1,0 +1,8 @@
+node_modules
+tmp
+vt
+static/vt
+.git
+dbChat
+dbChatIp
+*.log
