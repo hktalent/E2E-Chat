@@ -17,14 +17,17 @@ const STORE = path.join(CONFIG_DIR, 'public-channels.json');
 
 // 默认频道：只放「公开、合规、可公开讨论」的话题；新增请走 /ch/admin 或直接改 json
 const DEFAULTS = [
-  { slug: 'tech', name: '技术交流', desc: '编程、开源、运维与 AI 的公开交流频道', tags: ['编程', '开源', 'AI'], order: 10 },
-  { slug: 'opensource', name: '开源项目', desc: '分享你正在做的开源项目，找人协作', tags: ['开源', '协作'], order: 20 },
+  { slug: 'tech', name: '在线女大学生', desc: '服装、就业困惑、情感、美容、化妆、购物', tags: ['女大', '学生', '学生',"美容"], order: 10 },
+  { slug: 'opensource', name: '同城女大学生', desc: '相约周末、周末伴游、周末自驾游、临时朋友', tags: ['伴游', '周末'], order: 20 },
   { slug: 'city', name: '同城交友', desc: '同城线下活动、运动、拼车等信息交流', tags: ['同城', '活动'], order: 30 },
-  { slug: 'gaming', name: '游戏开黑', desc: '找队友开黑、聊游戏攻略', tags: ['游戏'], order: 40 },
-  { slug: 'movies', name: '读书电影', desc: '书评、影评与推荐', tags: ['读书', '电影'], order: 50 },
-  { slug: 'music', name: '音乐分享', desc: '分享歌单与音乐制作经验', tags: ['音乐'], order: 60 },
-  { slug: 'english', name: '英语角', desc: '英语口语练习与语言交换', tags: ['英语', '语言'], order: 70 },
-  { slug: 'jobs', name: '求职招聘', desc: '内推、招聘与职业发展交流', tags: ['求职', '招聘'], order: 80 }
+  { slug: 'gaming', name: '约吗', desc: '直白约会', tags: ['游戏','旅游','美食','做爱做的事'], order: 40 },
+  { slug: 'movies', name: '快餐要吗', desc: '快餐要吗', tags: ['同城', '快餐'], order: 50 },
+  { slug: 'music', name: '1夜驭10女之秘诀', desc: '青春无价、快乐当下', tags: ['性爱'], order: 60 },
+  { slug: 'xa01', name: '避孕', desc: '避孕心得交流', tags: ['性爱'], order: 70 },
+  { slug: 'xa02', name: '各取所需', desc: '我要钱、你要性，各取所需', tags: ['性爱'], order: 72 },
+  { slug: 'xa03', name: '今夜我在', desc: '今夜我在，你在哪儿', tags: ['性爱'], order: 74 },
+  { slug: 'xa04', name: '等价交换', desc: '一切皆有价', tags: ['特殊服务'], order: 76 },
+  { slug: 'jobs', name: '制服诱惑', desc: '制服的魅力、定制诱惑服务', tags: ['制服'], order: 80 }
 ];
 
 let cache = null;
