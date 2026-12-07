@@ -3093,6 +3093,18 @@ $(document).ready(async function(){
 		window["x8md"] = "yolov8" + (this.checked ? "x": "n") + "-seg";
 	});
 	oEAi.change(async function(){
+		// 没有 GPU/WASM 加速时 tfjs 会退回 CPU 后端，640×640 的 conv2d 在主线程上跑会把页面卡死、
+		// 甚至让 Chrome 标签页崩溃。这里在开启那一刻就拦下来，只影响「识别对象」，其它功能照常。
+		if(this.checked){
+			var sBk = '';
+			try{ sBk = (window.tf && window.tf.getBackend && window.tf.getBackend()) || ''; }catch(e){}
+			if('cpu' === sBk){
+				this.checked = false;
+				$("#gInfo").text("AI 识别已跳过：当前浏览器只能用 CPU 计算，会把页面卡死");
+				log("AI skipped: tfjs backend = cpu");
+				return;
+			}
+		}
 		bEaV8 = this.checked,this.checked||function(){var o=window.ov8canvas,c=o&&o.getContext("2d");c&&c.clearRect(0,0,o.width,o.height)}();
 		// 若已经在视频模式里，视频流是“勾选之前”挂上的，此时没有任何帧被画进离屏画布，
 		// v8 拿到的全是空帧 -> 表现为“勾选了识别对象却什么都检测不到”。这里补挂一次。

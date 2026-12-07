@@ -57,6 +57,9 @@ var oMyapp = new myapp({
         catch(e){ console.log('[im] mount failed: ' + (e && e.stack || e)); }
         try{ require(serverRootPath + '/video')(app); }
         catch(e){ console.log('[video] mount failed: ' + (e && e.stack || e)); }
+        // tfjs wasm 后端兜底：/js/tfjs-backend-wasm*.wasm -> static/model/（404 会退化成 CPU 后端把页面卡死）
+        try{ require(serverRootPath + '/tfwasm')(app); }
+        catch(e){ console.log('[tfwasm] mount failed: ' + (e && e.stack || e)); }
     },
     cbk4ServerAppIo:function(server,app,io)
     {

@@ -134,6 +134,8 @@ async function start(opts) {
 						catch (e) { onLog('[im] 未启用: ' + (e && e.message)); }
 						try { require(path.join(appDir, 'video'))(expressApp); }
 						catch (e) { onLog('[video] 未启用: ' + (e && e.message)); }
+						try { require(path.join(appDir, 'tfwasm'))(expressApp); }
+						catch (e) { onLog('[tfwasm] 未启用: ' + (e && e.message)); }
 					},
 					cbk4ServerAppIo: function (server, expressApp, io) {
 						p2pchat.fnInit(io.of('/pChat'));
