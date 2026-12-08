@@ -620,16 +620,30 @@ function CreateMsgDiv (n, s,t,sFnm,nSize) {
 	var n7 = parseInt($("#clsTm").val()||1)
 	var autoRm = function () {
 		o1.unbind('click')
-		var n6 = n7 * 60,ofn01;
+		var n6 = n7 * 60,ofn01,el01 = o1[0];
+		// 燃烧特效：--burn 把碳化前沿从 0% 推到 100%，同时整体逐渐透明；归零时火焰窜起再删除
+		o1.addClass("burn");
+		if(el01)el01.style.setProperty("--burn","0%");
 		fnTmArr.push(ofn01=function(){
+			if(!o1[0] || !o1.parent().length)return true; // 已被清空/移出，停止计时
 			var n5 = (new Date().getTime() - (parseInt(o1.attr("tm") + "") || new Date().getTime())) / 1000;
-			if(n6 - n5 <= 0){
-				o1.html("");
-				o1.remove();
-				$("#"+szId+"rm").remove();
+			var nLeft = n6 - n5;
+			if(nLeft <= 0){
+				o1.addClass("burn-out");
+				try{o1[0].style.setProperty("--burn","100%");o1[0].style.opacity = "0";}catch(e){}
+				setTimeout(function(){
+					o1.html("");
+					o1.remove();
+					$("#"+szId+"rm").remove();
+				},300);
 				return true
 			}
-			o1.find("x").text( " (" + parseInt(n6 - n5) + ")")
+			var fP = Math.min(1, Math.max(0, n5 / n6)); // 0 → 1，燃烧进度
+			try{
+				o1[0].style.setProperty("--burn", (fP*100).toFixed(1) + "%");
+				o1[0].style.opacity = (1 - 0.78*fP).toFixed(3); // 越烧越透明
+			}catch(e){}
+			o1.find("x").text( " (" + parseInt(nLeft) + ")")
 			return false
 		})
 	}
