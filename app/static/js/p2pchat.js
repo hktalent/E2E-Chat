@@ -1199,9 +1199,15 @@ function initOnePeer(pp, peer_id,lcSs) {
 // 更新在线人
 function upListMb(s,b){
 	try{
-		var a = [oNick.val()];
+		// 成员列表 = 自己 + 其他人；按昵称去重，防止重连/重复 join 后同名条目被拼两遍（"昵称 | 昵称"）
+		var szMe = String(oNick.val() || "").trim();
+		var a = [], seen = {};
+		if(szMe){ a.push(szMe); seen[szMe] = 1; }
 		for(var k in gaM){
-			a.push(gaM[k]["nick"])
+			var n = String(gaM[k]["nick"] || "").trim();
+			if(!n || seen[n]) continue;
+			seen[n] = 1;
+			a.push(n);
 		}
 		$("#otherP").html(a.join("&nbsp;|&nbsp;"))
 	}catch(e){log(e)}

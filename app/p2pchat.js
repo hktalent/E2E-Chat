@@ -504,6 +504,9 @@ function fnInit(io){
         
         var o1 = {'peer_id': socket.id, 'should_create_offer': false,'userdata':userdata,"nOnline":nOnline},nCnt01 = 0,nCnt02 = 0;
         for (var id in oC) {
+            // 断线重连或重复 join 时 oC 里已经有自己，跳过，否则会把"自己"当成别人发给自己，
+            // 前端成员列表就会显示成 "昵称 | 昵称"
+            if (id === socket.id) continue;
             oC[id].emit('addPeer', o1);// 向其他人发送自己的信息
             socket.emit('addPeer', {'peer_id': id, 'should_create_offer': true,'userdata':{'nick':oC[id].nick},"nOnline":nOnline});// 向自己发送其他人的信息
         }
