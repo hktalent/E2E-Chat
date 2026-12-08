@@ -59,7 +59,7 @@ var language=[
                 "attr": "title"
             }
         ],
-        "des": "閱讀後自動銷毀"
+        "des": "閱後即焚（對方讀完後自動銷毀）"
     },
     {
         "obj": [

@@ -211,6 +211,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chip input[type="checkbox"],
 .tool-item input[type="checkbox"] { accent-color: var(--accent); }
 .chip-ico { line-height: 1; }
+/* 阅后即焚：未勾选时火焰变灰，勾选时高亮，图标一眼能看出"销毁"语义 */
+#sI2 .chip-ico { transition: opacity .15s, filter .15s; }
+#sI2:has(input:not(:checked)) .chip-ico { opacity: .4; filter: grayscale(1); }
+#sI2:has(input:checked) .chip-ico { filter: drop-shadow(0 0 3px rgba(255,120,0,.55)); }
 
 /* text-chat only controls */
 .txtChat { display: none; }

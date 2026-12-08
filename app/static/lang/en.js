@@ -59,7 +59,7 @@ var language=[
                 "attr": "title"
             }
         ],
-        "des": "Automatic reading and destruction/Destroy"
+        "des": "Burn after reading (auto-destroy)"
     },
     {
         "obj": [
