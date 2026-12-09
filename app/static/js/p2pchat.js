@@ -621,7 +621,7 @@ function CreateMsgDiv (n, s,t,sFnm,nSize) {
 	var autoRm = function () {
 		o1.unbind('click')
 		var n6 = n7 * 60,ofn01,el01 = o1[0];
-		// 燃烧特效：--burn 把碳化前沿从 0% 推到 100%，同时整体逐渐透明；归零时火焰窜起再删除
+		// 燃烧特效：--burn 把碳化前沿从 0% 推到 100%；消息本身不再整体变透明，文字保持可读
 		o1.addClass("burn");
 		if(el01)el01.style.setProperty("--burn","0%");
 		fnTmArr.push(ofn01=function(){
@@ -630,7 +630,7 @@ function CreateMsgDiv (n, s,t,sFnm,nSize) {
 			var nLeft = n6 - n5;
 			if(nLeft <= 0){
 				o1.addClass("burn-out");
-				try{o1[0].style.setProperty("--burn","100%");o1[0].style.opacity = "0";}catch(e){}
+				try{o1[0].style.setProperty("--burn","100%");}catch(e){}
 				setTimeout(function(){
 					o1.html("");
 					o1.remove();
@@ -641,7 +641,6 @@ function CreateMsgDiv (n, s,t,sFnm,nSize) {
 			var fP = Math.min(1, Math.max(0, n5 / n6)); // 0 → 1，燃烧进度
 			try{
 				o1[0].style.setProperty("--burn", (fP*100).toFixed(1) + "%");
-				o1[0].style.opacity = (1 - 0.78*fP).toFixed(3); // 越烧越透明
 			}catch(e){}
 			o1.find("x").text( " (" + parseInt(nLeft) + ")")
 			return false

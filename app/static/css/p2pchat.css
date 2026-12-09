@@ -988,10 +988,8 @@ pre {
 }
 
 /* ---------- 阅后即焚：消息燃烧特效 ---------- */
-/* 由 p2pchat.js 的 autoRm 每秒推进 --burn（0% → 100%）并同步降低 opacity */
+/* 由 p2pchat.js 的 autoRm 每秒推进 --burn（0% → 100%），不做整体透明衰减 */
 .msgRow.burn {
-  transition: opacity .9s linear;
-  will-change: opacity;
   /* 火舌允许略微舔出气泡边缘，才像真在烧；碳化层本身 inset:0 不会溢出 */
   overflow: visible;
 }
@@ -1002,8 +1000,8 @@ pre {
   pointer-events: none;
   border-radius: inherit;
   background: linear-gradient(to top,
-    rgba(10,6,3,.97) 0%,
-    rgba(26,13,6,.88) calc(var(--burn, 0%) * .82),
+    rgba(8,5,2,.72) 0%,
+    rgba(26,13,6,.60) calc(var(--burn, 0%) * .82),
     rgba(122,52,12,.62) var(--burn, 0%),
     rgba(255,138,32,.42) var(--burn, 0%),
     rgba(255,90,0,.10) calc(var(--burn, 0%) + 14%),
@@ -1033,6 +1031,8 @@ pre {
   animation: burn-flicker .34s steps(3, end) infinite;
 }
 .msgRow.burn x { color: #ffab6b; }
+/* 文字/昵称等子元素压在碳化层之上：燃烧时整体不透明，内容始终清晰可读 */
+.msgRow.burn > * { position: relative; z-index: 2; }
 @keyframes burn-flicker {
   0%   { transform: scaleY(1)    translateX(0);     opacity: .92; }
   33%  { transform: scaleY(1.24) translateX(1.5px); opacity: 1; }
