@@ -1242,11 +1242,13 @@ const setTips = function(t,s,o){
 function setNickInfo(v){
 	if (szCltFg && socket) socket.emit("getNick", szCltFg,JSON.stringify({id:szCltFg,nick:v||szCltFg,vlst:vlst}));
 }
+// 移动网络切换/弱网时 socket.io 的默认重连参数不够稳，显式开启无限重连并放宽超时
+var SOCK_IO_OPTS = { reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 800, reconnectionDelayMax: 8000, randomizationFactor: 0.5, timeout: 20000, transports: ["polling","websocket"] };
 function init () {
 	s1 = appURL()
 	s1 = s1.replace("https://", "wss://")
 	// 桌面端（无服务器直连模式）可注入信令适配层；未注入时行为与网页版完全一致
-	socket = (typeof window.__E2E_SIG__ == "function" ? (window.__E2E_SIG__() || io("/pChat")) : io("/pChat"));
+	socket = (typeof window.__E2E_SIG__ == "function" ? (window.__E2E_SIG__() || io("/pChat", SOCK_IO_OPTS)) : io("/pChat", SOCK_IO_OPTS));
 	const fnOldEmit = socket.emit;
 	// 重载 socket.emit 方法，如果发送失败，会自动重试，这里是导致chrome崩溃的原因
 	// 这里有可以控制特定事件的频度、以及数据没有变化时不重复发送
@@ -1309,11 +1311,13 @@ function init () {
 			delete gaM[peer_id]
 		}
 		for (peer_id in peers) {
+			try{ if(peers[peer_id].__wd)clearInterval(peers[peer_id].__wd); }catch(e){}
 			peers[peer_id].close();
 		}
 
 		peers = {};
 		peer_media_elements = {};
+		upListMb();
 	});
 	socket.on('msg4One',function (o) {
 		// log("接收到 msg4One 消息",o)
@@ -1338,14 +1342,46 @@ function init () {
 	// 	}catch(e){log("parseCandidate",e)}
 	// }
 	
+	// 销毁某个 peer 的连接与视频元素；keepMember=true 时保留成员信息（用于强制重建）
+	let destroyPeer=function(peer_id,keepMember){
+		var pc = peers[peer_id];
+		if(pc){
+			try{ if(pc.__wd)clearInterval(pc.__wd); }catch(e){}
+			try{ stopPc01(pc); }catch(e){}
+			try{ pc.close(); }catch(e){}
+		}
+		if(peer_media_elements[peer_id]){
+			try{peer_media_elements[peer_id].remove();}catch(e){}
+		}
+		delete peers[peer_id];
+		delete peer_media_elements[peer_id];
+		if(!keepMember)delete gaM[peer_id];
+	};
+	// 请求服务端让双方强制重建这对连接（ICE 彻底失败、跨网切换后使用）
+	let requestRepeer=function(peer_id){
+		var pc = peers[peer_id], now = new Date().getTime();
+		if(pc){
+			if(now - (pc.__repeerAt||0) < 8000)return;
+			pc.__repeerAt = now;
+		}
+		var ch = szLstChannel || $("#cnId").val();
+		if(!socket || !socket.connected || !ch || !peer_id)return;
+		log("requestRepeer "+peer_id);
+		socket.emit('repeer',{channel:ch,peer_id:peer_id});
+	};
 	let addPeerCbk=function(config){
 		var peer_id = config.peer_id;
 		if(config.userdata && config.userdata.nick){
-			gaM[peer_id] = {nick:config.userdata.nick};
+			gaM[peer_id] = gaM[peer_id] || {};
+			gaM[peer_id].nick = config.userdata.nick;
 			// if(config.userdata.nick)setTips("Online",config.userdata.nick);
 			upListMb()
 		}
-		if (peer_id in peers)return log("skip "+peer_id);// 避免重复添加
+		if (peer_id in peers){
+			if(!config.force)return log("skip "+peer_id);// 避免重复添加
+			log("force rebuild "+peer_id);
+			destroyPeer(peer_id,true);
+		}
 		if(!config.should_create_offer){
 			playSd(1);
 			// safari 会报错 https://juejin.cn/post/6844903741838082062
@@ -1379,6 +1415,53 @@ function init () {
 				pC1.restartIce()
 			}catch(e){log('pC1.restartIce ',e)}
 		};
+		// 连接健康度：失败/长时间断线时先换一组 ICE 服务器重启，仍不行就请求服务端强制重建
+		pC1.__badSince = 0;
+		pC1.__iceRestarts = 0;
+		pC1.__repeerAt = 0;
+		let fnRecover = function(reason){
+			if(peers[peer_id] !== pC1)return;
+			var is = pC1.iceConnectionState || pC1.connectionState || '';
+			if(is === 'connected' || is === 'completed'){pC1.__iceRestarts = 0;pC1.__badSince = 0;return;}
+			pC1.__iceRestarts++;
+			log("peer recover "+((config.userdata&&config.userdata.nick)||peer_id)+" "+reason+" try="+pC1.__iceRestarts);
+			if(pC1.__iceRestarts <= 2){
+				try{ pC1.setConfiguration(getIceCfg()); pC1.restartIce(); }catch(e){log('recover restartIce',e)}
+				// 非 offer 方调用 restartIce 不一定会触发重新协商，短暂等待后仍不通就重建
+				if(!config.should_create_offer){
+					setTimeout(function(){
+						if(peers[peer_id] !== pC1)return;
+						var st2 = pC1.iceConnectionState || pC1.connectionState || '';
+						if(st2 !== 'connected' && st2 !== 'completed')requestRepeer(peer_id);
+					},2500);
+				}
+			}else{
+				requestRepeer(peer_id);
+			}
+		};
+		pC1.__recover = fnRecover;
+		let fnOnPeerSt = function(){
+			if(peers[peer_id] !== pC1)return;
+			var cs = pC1.connectionState || '', is = pC1.iceConnectionState || '';
+			if(cs === 'connected' || is === 'connected' || is === 'completed'){
+				pC1.__iceRestarts = 0; pC1.__badSince = 0; return;
+			}
+			if(cs === 'failed' || is === 'failed'){
+				if(!pC1.__badSince)pC1.__badSince = new Date().getTime();
+				fnRecover('failed');
+			}else if(cs === 'disconnected' || is === 'disconnected'){
+				if(!pC1.__badSince)pC1.__badSince = new Date().getTime();
+				setTimeout(function(){
+					if(peers[peer_id] !== pC1)return;
+					var cs2 = pC1.connectionState || '', is2 = pC1.iceConnectionState || '';
+					if(cs2 !== 'connected' && is2 !== 'connected' && is2 !== 'completed')fnRecover('disconnected');
+				},4000);
+			}else if(cs === 'closed' || is === 'closed'){
+				requestRepeer(peer_id);
+			}
+		};
+		pC1.onconnectionstatechange = fnOnPeerSt;
+		pC1.oniceconnectionstatechange = fnOnPeerSt;
 		// https://blog.mozilla.org/webrtc/the-evolution-of-webrtc/
 		pC1.onicegatheringstatechange = async function(e){
 			let cc = e.target;
@@ -1629,6 +1712,7 @@ function init () {
 	socket.on('sessionDescription', function (config) {
 		var peer_id = config.peer_id;
 		var peer = peers[peer_id];
+		if(!peer)return log("sessionDescription: unknown peer "+peer_id);
 		var rmtDs = config.session_description;
 		var ice = config.ice||0;
 		
@@ -1674,8 +1758,12 @@ function init () {
 
 	socket.on('iceCandidate', function (config) {
 		var peer = peers[config.peer_id];
+		if(!peer)return;
 		var ice_candidate = config.ice_candidate;
-		peer.addIceCandidate(new RTCIceCandidate(ice_candidate));
+		try{
+			var pr = peer.addIceCandidate(new RTCIceCandidate(ice_candidate));
+			if(pr && pr.catch)pr.catch(function(e){log('addIceCandidate',e)});
+		}catch(e){log('addIceCandidate',e)}
 	});
 	socket.on('setNick', function (s) {
 		if (s && szCltFg == oNick.val()){
@@ -1691,6 +1779,7 @@ function init () {
 			peer_media_elements[peer_id].remove();
 		}
 		if (peer_id in peers) {
+			try{ if(peers[peer_id].__wd)clearInterval(peers[peer_id].__wd); }catch(e){}
 			peers[peer_id].close();
 			stopPc01(peers[peer_id])
 		}
@@ -1700,6 +1789,59 @@ function init () {
 		delete gaM[peer_id];
 		upListMb();
 		bStopRsize = !($("#myCtn div.rounded").length == 1);
+	});
+	// 看门狗：socket 掉线时主动重连；peer 长时间断线/卡在失败状态时自动重启或重建
+	setInterval(function(){
+		try{
+			if(!socket)return;
+			if(!socket.connected){
+				try{ socket.connect(); }catch(e){}
+				return;
+			}
+			var now = new Date().getTime();
+			for(var pid in peers){
+				var pc = peers[pid];
+				if(!pc)continue;
+				var cs = pc.connectionState || '', is = pc.iceConnectionState || '';
+				if(cs === 'connected' || is === 'connected' || is === 'completed'){pc.__badSince = 0;pc.__iceRestarts = 0;continue;}
+				if(!pc.__badSince)pc.__badSince = now;
+				if(cs === 'failed' || is === 'failed'){
+					if(pc.__recover)pc.__recover('watchdog-failed');
+				}else if(cs === 'closed' || is === 'closed'){
+					requestRepeer(pid);
+				}else if((cs === 'disconnected' || is === 'disconnected') && now - pc.__badSince > 6000){
+					if(pc.__recover)pc.__recover('watchdog-disconnected');
+				}else if((cs === 'new' || cs === 'connecting' || is === 'new' || is === 'checking') && now - pc.__badSince > 20000){
+					if(pc.__recover)pc.__recover('watchdog-stuck');
+				}
+			}
+		}catch(e){log('watchdog',e)}
+	}, 8000);
+	// 移动网络切换 / 息屏恢复：立即尝试重连，已连上则重新 join 对齐成员与连接
+	window.addEventListener('online', function(){
+		try{
+			if(!socket)return;
+			if(socket.connected){ if(b_clickJoin)JoinRoom(); }
+			else socket.connect();
+		}catch(e){}
+	});
+	window.addEventListener('offline', function(){
+		log('network offline');
+	});
+	document.addEventListener('visibilitychange', function(){
+		if(document.hidden)return;
+		try{
+			if(!socket)return;
+			if(!socket.connected){ socket.connect(); return; }
+			for(var pid in peers){
+				var pc = peers[pid];
+				if(!pc)continue;
+				var is = pc.iceConnectionState || '';
+				if(is === 'failed' || is === 'disconnected' || is === 'closed'){
+					if(pc.__recover)pc.__recover('resume');
+				}
+			}
+		}catch(e){}
 	});
 	$('#roomurl').on('click', function(event){
 		let range, selection;

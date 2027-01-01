@@ -478,6 +478,21 @@ function fnInit(io){
         // 走统一的 part 逻辑，避免退出后仍残留在频道成员表中
         part(config.channel);
     })
+    // 客户端检测到与某个 peer 的 WebRTC 连接彻底失败（移动网络切换、ICE 失败）时，
+    // 请求服务端让双方强制重建这对连接；由 socket.id 字典序决定谁是 offer 方，避免双方同时 offer 冲突
+    socket.on('repeer', (config) => {
+        try{
+            if(!config)return;
+            var ch = config.channel, pid = config.peer_id;
+            if(!ch || !pid || !channels[ch])return;
+            var oC = channels[ch];
+            if(!oC[socket.id] || !oC[pid])return;
+            var bOffer = String(socket.id) > String(pid);
+            oC[pid].emit('addPeer', {'peer_id': socket.id, 'should_create_offer': !bOffer, 'userdata': {'nick': socket.nick}, 'nOnline': nOnline, 'force': true});
+            socket.emit('addPeer', {'peer_id': pid, 'should_create_offer': bOffer, 'userdata': {'nick': oC[pid].nick}, 'nOnline': nOnline, 'force': true});
+            console.log('[repeer] ' + socket.id + ' <-> ' + pid);
+        }catch(e){ console.log('[repeer]', e && e.message); }
+    })
     var oSelfXx = {'826548212':1, '492752905':1, '1117383528':1}
     var g_ggM = {},g_sMsg = `<w class=smsg>欢迎使用安全、私密（高强度加密）、无监管、零注册的聊天系统,管理员提醒您:<br>
 1、尽量使用手机网络,不要使用Wi-Fi,那样会暴露你的准确ip位置,而手机网络的 ip 是动态的<br>
@@ -503,12 +518,18 @@ function fnInit(io){
         let oC = channels[channel];
         
         var o1 = {'peer_id': socket.id, 'should_create_offer': false,'userdata':userdata,"nOnline":nOnline},nCnt01 = 0,nCnt02 = 0;
+        // 同一 socket 再次 join（客户端重连对齐/网络恢复 resync）：要求双方强制重建连接
+        var bRejoin = !!socket.channels[channel];
         for (var id in oC) {
             // 断线重连或重复 join 时 oC 里已经有自己，跳过，否则会把"自己"当成别人发给自己，
             // 前端成员列表就会显示成 "昵称 | 昵称"
             if (id === socket.id) continue;
-            oC[id].emit('addPeer', o1);// 向其他人发送自己的信息
-            socket.emit('addPeer', {'peer_id': id, 'should_create_offer': true,'userdata':{'nick':oC[id].nick},"nOnline":nOnline});// 向自己发送其他人的信息
+            var o2 = {'peer_id': socket.id, 'should_create_offer': false,'userdata':userdata,"nOnline":nOnline};
+            if (bRejoin) o2.force = true;
+            oC[id].emit('addPeer', o2);// 向其他人发送自己的信息
+            var o3 = {'peer_id': id, 'should_create_offer': true,'userdata':{'nick':oC[id].nick},"nOnline":nOnline};
+            if (bRejoin) o3.force = true;
+            socket.emit('addPeer', o3);// 向自己发送其他人的信息
         }
 
         oC[socket.id] = socket;

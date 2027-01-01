@@ -518,7 +518,10 @@ fix.js`).split("\n")
         // path:'/x',// 如果设置了需要修改相关静态的路径
         secure: bUseHttps,
         autoConnect:true,
-        maxHttpBufferSize: 1e8// 100M
+        maxHttpBufferSize: 1e8,// 100M
+        // 移动网络/视频转码占 CPU 时心跳容易误判掉线：放宽 pingTimeout（默认 20s）
+        pingInterval: 25000,
+        pingTimeout: 60000
     });
     
 
